@@ -81,7 +81,7 @@ export class Game {
   }
 
   triggerFlare() {
-    if (this.screen !== SCREEN_PLAY || this.flareCd > 0 || this.flareT > 0) return false;
+    if (this.screen !== SCREEN_PLAY || this.paused || this.flareCd > 0 || this.flareT > 0) return false;
     this.flareT = 2.6;
     this.flareCd = 7;
     this.updateFog();
@@ -97,7 +97,7 @@ export class Game {
     this.visible.fill(0);
     this.fogDist.fill(-1);
     const sight = this.effectiveSight();
-    const reach = Math.ceil(sight);
+    const reach = Math.ceil(sight + 0.5);
     const sx = this.player.cellX; const sy = this.player.cellY;
     const queue = [[sx, sy]];
     this.fogDist[sy * cols + sx] = 0;
@@ -118,7 +118,7 @@ export class Game {
       for (let x = 0; x < cols; x += 1) {
         const i = y * cols + x;
         if (this.fogDist[i] === -1) continue;
-        const glow = Math.hypot(x + 0.5 - this.player.x, y + 0.5 - this.player.y);
+        const glow = Math.hypot(x - sx, y - sy); // cell-centre distance: symmetric in every direction
         if (glow <= sight + 0.45) { this.visible[i] = 1; this.explored[i] = 1; }
       }
     }
@@ -172,10 +172,29 @@ export class Game {
     if (len > 0) {
       p.faceX = mx; p.faceY = my;
       if (mx !== 0) p.face = Math.sign(mx);
+      let blocked = false;
       const nx = p.x + mx * PLAYER_SPEED * dt;
-      if (this.canStand(nx, p.y)) p.x = nx; else this.bump();
+      if (this.canStand(nx, p.y)) p.x = nx;
+      else {
+        blocked = true;
+        // Corner assist: drift toward the corridor centre so a turn
+        // pressed slightly early still rounds the corner.
+        const centreY = Math.floor(p.y) + 0.5;
+        const drift = Math.sign(centreY - p.y) * PLAYER_SPEED * 0.7 * dt;
+        if (Math.abs(centreY - p.y) > 0.04 && this.canStand(nx, p.y + drift)) { p.x = nx; p.y += drift; blocked = false; }
+      }
       const ny = p.y + my * PLAYER_SPEED * dt;
-      if (this.canStand(p.x, ny)) p.y = ny; else this.bump();
+      if (this.canStand(p.x, ny)) p.y = ny;
+      else {
+        blocked = true;
+        const centreX = Math.floor(p.x) + 0.5;
+        const drift = Math.sign(centreX - p.x) * PLAYER_SPEED * 0.7 * dt;
+        if (Math.abs(centreX - p.x) > 0.04 && this.canStand(p.x + drift, ny)) { p.x += drift; p.y = ny; blocked = false; }
+      }
+      if (blocked && !this.wasBlocked) this.bump(); // thud only on first contact
+      this.wasBlocked = blocked;
+    } else {
+      this.wasBlocked = false;
     }
     const cellX = Math.floor(p.x); const cellY = Math.floor(p.y);
     if (cellX !== p.cellX || cellY !== p.cellY) {

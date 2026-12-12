@@ -2,12 +2,12 @@
 // handles menus and restarts, and stages the deterministic ?shot= scenes.
 
 import { VIEW_WIDTH, VIEW_HEIGHT, DIFFICULTIES } from './config.js';
-import { Game, SCREEN_TITLE, SCREEN_PLAY, SCREEN_WIN } from './game.js';
+import { Game, SCREEN_TITLE, SCREEN_PLAY, SCREEN_CLEAR, SCREEN_WIN } from './game.js';
 import { SoundBank } from './audio.js';
 import { Input, pointInRect } from './input.js';
 import { draw, titleButtons, againButton } from './render.js';
 import { stageShot } from './shots.js';
-import { generateMaze } from './maze.js';
+import { generateMaze, solveDistances, farthestCell } from './maze.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -20,16 +20,22 @@ const input = new Input(canvas);
 const params = new URLSearchParams(location.search);
 const seed = Number.parseInt(params.get('seed') || '1', 10) || 1;
 game.seedBase = seed;
-game.demoMaze = generateMaze(DIFFICULTIES[1].cols, DIFFICULTIES[1].rows, 4242);
+game.demoMaze = generateMaze(32, 18, 4242); // exact 16:9, fills the title
+game.demoExit = farthestCell(game.demoMaze, solveDistances(game.demoMaze, 0, 0));
 
 const status = document.getElementById('status');
 function announce() {
-  status.textContent = `Mistveil Maze state ${game.screen} level ${game.level + 1} time ${Math.floor(game.levelTime + game.totalTime)} steps ${game.totalSteps} score ${game.score} flare ${game.flareT > 0 ? 'on' : 'off'} paused ${game.paused}`;
+  const shown = (game.screen === SCREEN_CLEAR || game.screen === SCREEN_WIN) ? game.totalTime : game.totalTime + game.levelTime;
+  status.textContent = `Mistveil Maze state ${game.screen} level ${game.level + 1} time ${Math.floor(shown)} steps ${game.totalSteps} score ${game.score} flare ${game.flareT > 0 ? 'on' : 'off'} paused ${game.paused}`;
 }
 
+let firstStart = true;
 function startWith(difficulty) {
   sound.ensure();
-  game.startRun(difficulty, (Math.random() * 9000 + 100) | 0);
+  const urlSeed = Number.parseInt(params.get('seed') || '', 10);
+  const runSeed = firstStart && urlSeed ? urlSeed : (Math.random() * 9000 + 100) | 0;
+  firstStart = false;
+  game.startRun(difficulty, runSeed);
   announce();
 }
 
@@ -43,6 +49,8 @@ function handlePressed(codes) {
       if (code === 'Enter' || code === 'Space') startWith(game.difficulty);
     } else if (game.screen === SCREEN_WIN) {
       if (code === 'Enter' || code === 'Space') { game.screen = SCREEN_TITLE; }
+    } else if (game.screen === SCREEN_CLEAR) {
+      if (code === 'Enter' || code === 'Space') game.clearTimer = 0; // skip the banner
     } else if (game.screen === SCREEN_PLAY) {
       if (code === 'Space') { sound.ensure(); game.triggerFlare(); }
       if (code === 'KeyP' || code === 'Escape') game.paused = !game.paused;
@@ -75,7 +83,8 @@ function frame(now) {
   last = now;
   handlePressed(input.takePressed());
   handleClicks(input.takeClicks());
-  if (!sound.muted && (game.screen === SCREEN_PLAY)) sound.startPad();
+  if (!sound.muted && game.screen === SCREEN_PLAY && !game.paused) sound.startPad();
+  if (game.paused) sound.stopPad();
   if (!shot) game.update(dt, input.axis());
   draw(ctx, game, now / 1000);
   announceTimer += dt;

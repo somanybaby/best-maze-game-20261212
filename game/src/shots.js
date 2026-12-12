@@ -29,15 +29,21 @@ function solutionPath(game) {
 // Walk the player along cells, updating fog/shards/steps like real play.
 function walkCells(game, cells) {
   for (const [x, y] of cells) {
+    const dx = x - game.player.cellX; const dy = y - game.player.cellY;
     game.player.x = x + 0.5; game.player.y = y + 0.5;
-    if (x !== game.player.cellX || y !== game.player.cellY) {
+    if (dx !== 0 || dy !== 0) {
       game.player.cellX = x; game.player.cellY = y;
+      game.player.faceX = dx; game.player.faceY = dy;
+      if (dx !== 0) game.player.face = Math.sign(dx);
       game.levelSteps += 1; game.totalSteps += 1;
+      game.trail.push({ x, y });
+      if (game.trail.length > 42) game.trail.shift();
     }
     game.updateFog();
     for (const s of game.shards) {
       if (!s.taken && s.x === x && s.y === y) {
         s.taken = true; game.shardsFound += 1; game.totalShards += 1; game.score += 150;
+        game.popups.push({ x: s.x + 0.5, y: s.y + 0.5, text: '+150', t: 0.35 });
       }
     }
   }
@@ -65,42 +71,63 @@ function pathBetween(game, ax, ay, bx, by) {
   return path;
 }
 
+// Detour from the current cell to the nearest untaken shard and collect it.
+function detourToShard(game) {
+  let nearest = null; let nearestLen = Infinity;
+  for (const s of game.shards) {
+    if (s.taken) continue;
+    const p = pathBetween(game, game.player.cellX, game.player.cellY, s.x, s.y);
+    if (p.length < nearestLen) { nearestLen = p.length; nearest = p; }
+  }
+  if (nearest) walkCells(game, nearest);
+}
+
 export function stageShot(name, game) {
-  if (name === 'play' || name === 'clear') {
+  if (name === 'play') {
+    // Maze 2 of the run: the first maze's time, steps and score are banked.
+    game.startRun(game.difficulty, game.seedBase);
+    game.level = 1;
+    game.loadLevel(1);
+    game.totalTime = 54.2;
+    game.totalSteps = 91;
+    game.score = 586;
+    const path = solutionPath(game);
+    walkCells(game, path.slice(0, Math.floor(path.length * 0.4)));
+    detourToShard(game);
+    walkCells(game, pathBetween(game, game.player.cellX, game.player.cellY,
+      path[Math.floor(path.length * 0.55)][0], path[Math.floor(path.length * 0.55)][1]));
+    // End on the solution path at a spot within sight of another shard,
+    // so one glows in the lantern light without leaving the route.
+    for (let i = Math.floor(path.length * 0.55); i < Math.floor(path.length * 0.85); i += 1) {
+      const [px, py] = path[i];
+      const near = game.shards.some((s) => !s.taken && Math.hypot(s.x - px, s.y - py) <= 2.6);
+      if (near) {
+        walkCells(game, pathBetween(game, game.player.cellX, game.player.cellY, px, py));
+        break;
+      }
+    }
+    game.levelTime = 47.3;
+    game.triggerFlare(); // the flare ring and widened light, caught mid-pulse
+    game.flareT = 2.2;
+    game.updateFog();
+    game.screen = SCREEN_PLAY;
+    return game.screen;
+  }
+  if (name === 'clear') {
     game.startRun(game.difficulty, game.seedBase);
     const path = solutionPath(game);
-    if (name === 'play') {
-      walkCells(game, path.slice(0, Math.floor(path.length * 0.4)));
-      // Detour off the solution to the nearest shard, as a player would.
-      const cur = path[Math.floor(path.length * 0.4) - 1] || [0, 0];
-      let nearest = null; let nearestLen = Infinity;
-      for (const s of game.shards) {
-        if (s.taken) continue;
-        const p = pathBetween(game, cur[0], cur[1], s.x, s.y);
-        if (p.length < nearestLen) { nearestLen = p.length; nearest = p; }
-      }
-      if (nearest) walkCells(game, nearest);
-      walkCells(game, pathBetween(game, game.player.cellX, game.player.cellY,
-        path[Math.floor(path.length * 0.55)][0], path[Math.floor(path.length * 0.55)][1]));
-      game.levelTime = 47.3;
-      game.triggerFlare(); // the flare ring and widened light, caught mid-pulse
-      game.flareT = 2.2;
-      game.updateFog();
-    } else {
-      walkCells(game, path.slice(0, Math.floor(path.length * 0.97)));
-      game.levelTime = 63.4;
-      game.totalTime = 63.4; // clearLevel's bookkeeping, staged
-      game.score += 186; // the time bonus in the breakdown below
-      game.lastClear = { time: 63.4, steps: game.levelSteps, shards: game.shardsFound, shardTotal: game.shards.length, bonus: 186 };
-      game.screen = SCREEN_CLEAR;
-      game.clearTimer = 99;
-    }
-    game.score += 400; // one earlier maze banked, as a real run would show
-    if (name === 'play') game.screen = SCREEN_PLAY;
+    walkCells(game, path.slice(0, Math.floor(path.length * 0.4)));
+    detourToShard(game);
+    walkCells(game, pathBetween(game, game.player.cellX, game.player.cellY, game.exit.x, game.exit.y));
+    game.levelTime = 63.4;
+    game.clearLevel(); // the real bookkeeping: bonus, totals, lastClear
+    game.clearTimer = 99; // hold the banner for the screenshot
     return game.screen;
   }
   if (name === 'end') {
     game.startRun(game.difficulty, game.seedBase);
+    game.level = 2;
+    game.loadLevel(2);
     walkCells(game, solutionPath(game).slice(0, -1)); // a charted maze behind the verdict
     game.totalTime = 231.6;
     game.totalSteps = 486;

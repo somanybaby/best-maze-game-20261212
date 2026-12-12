@@ -47,12 +47,14 @@ function drawExit(ctx, game, origin, t) {
   const cx = ox + (game.exit.x + 0.5) * cs;
   const cy = oy + (game.exit.y + 0.5) * cs;
   const seen = game.visible[game.exit.y * game.maze.cols + game.exit.x] || game.exitSeen;
-  // A pillar of light rises from the portal so the goal reads at a glance.
-  const beam = ctx.createLinearGradient(0, cy - cs * 4.2, 0, cy);
+  // A pillar of light rises from the portal so the goal reads at a glance;
+  // still hidden in the mist, it is only a soft distant shimmer.
+  const beamH = cs * (seen ? 4.2 : 2.2);
+  const beam = ctx.createLinearGradient(0, cy - beamH, 0, cy);
   beam.addColorStop(0, 'rgba(94,242,200,0)');
-  beam.addColorStop(1, 'rgba(94,242,200,0.35)');
+  beam.addColorStop(1, `rgba(94,242,200,${seen ? 0.35 : 0.16})`);
   ctx.fillStyle = beam;
-  ctx.fillRect(cx - cs * 0.32, cy - cs * 4.2, cs * 0.64, cs * 4.2);
+  ctx.fillRect(cx - cs * 0.32, cy - beamH, cs * 0.64, beamH);
   const pulse = 1 + 0.12 * Math.sin(t * 3.2);
   const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, cs * 1.15 * pulse);
   glow.addColorStop(0, 'rgba(94,242,200,0.85)');
@@ -74,7 +76,8 @@ function drawExit(ctx, game, origin, t) {
   ctx.font = `bold ${Math.max(11, cs * 0.52)}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.fillStyle = COLORS.exitCore;
-  ctx.fillText(seen ? 'EXIT 出口' : 'EXIT', cx, cy - cs * 0.62);
+  const labelY = game.exit.y === 0 ? cy + cs * 1.05 : cy - cs * 0.62; // never clipped by the top wall
+  ctx.fillText(seen ? 'EXIT 出口' : 'EXIT', cx, labelY);
   ctx.textAlign = 'left';
 }
 
@@ -106,7 +109,7 @@ function drawShards(ctx, game, origin, t) {
   }
 }
 
-function drawTrailAndPopups(ctx, game, origin) {
+function drawTrail(ctx, game, origin) {
   const { x: ox, y: oy, cs } = origin;
   game.trail.forEach((cell, idx) => { // fading lantern dust along the walk
     const a = (idx + 1) / game.trail.length;
@@ -115,13 +118,24 @@ function drawTrailAndPopups(ctx, game, origin) {
     ctx.arc(ox + (cell.x + 0.5) * cs, oy + (cell.y + 0.5) * cs, cs * 0.13 * a + 1, 0, 6.29);
     ctx.fill();
   });
+  // The START pad: a small amber ring where the run began.
+  ctx.strokeStyle = 'rgba(244,132,43,0.75)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(ox + cs * 0.5, oy + cs * 0.5, cs * 0.3, 0, 6.29); ctx.stroke();
+}
+
+function drawPopups(ctx, game, origin) { // drawn last, above the player
+  const { x: ox, y: oy, cs } = origin;
   ctx.textAlign = 'center';
   for (const pop of game.popups) {
     const rise = pop.t * cs * 0.9;
     ctx.globalAlpha = Math.max(0, 1 - pop.t / 0.9);
     ctx.font = `bold ${Math.max(12, cs * 0.55)}px system-ui, sans-serif`;
+    ctx.strokeStyle = 'rgba(7,8,26,0.85)'; ctx.lineWidth = 3;
+    const px = ox + pop.x * cs; const py = oy + pop.y * cs - rise;
+    ctx.strokeText(pop.text, px, py);
     ctx.fillStyle = COLORS.shardCore;
-    ctx.fillText(pop.text, ox + pop.x * cs, oy + pop.y * cs - rise);
+    ctx.fillText(pop.text, px, py);
   }
   ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
@@ -139,10 +153,14 @@ function drawPlayer(ctx, game, origin, t) {
   glow.addColorStop(1, 'rgba(255,209,102,0)');
   ctx.fillStyle = glow;
   ctx.beginPath(); ctx.arc(cx, cy, glowR, 0, 6.29); ctx.fill();
-  if (game.flareT > 0) { // the flare's expanding ring, brightest at ignition
-    ctx.strokeStyle = `rgba(255,220,130,${Math.min(0.8, game.flareT).toFixed(3)})`;
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(cx, cy, cs * (3.4 - game.flareT) * 1.4 + cs * 0.4, 0, 6.29); ctx.stroke();
+  if (game.flareT > 0) { // an ignition shockwave: fast out, easing away
+    const age = 2.6 - game.flareT;
+    if (age < 0.8) {
+      const p = age / 0.8;
+      ctx.strokeStyle = `rgba(255,220,130,${((1 - p) * (1 - p) * 0.9).toFixed(3)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(cx, cy, cs * (0.4 + p * 3.4), 0, 6.29); ctx.stroke();
+    }
   }
   ctx.fillStyle = COLORS.playerTrim; // cloak
   ctx.beginPath(); ctx.arc(cx, cy + bob + cs * 0.1, cs * 0.3, 0, 6.29); ctx.fill();
@@ -155,42 +173,44 @@ function drawPlayer(ctx, game, origin, t) {
 function drawMinimap(ctx, game) {
   const { cols, rows } = game.maze;
   const mw = PANEL_W - 32; const mh = 172;
-  const mx = PANEL_X + 16; const my = 408;
+  const mx = PANEL_X + 16; const my = 414;
   ctx.fillStyle = '#0a0d24';
   ctx.fillRect(mx, my, mw, mh);
   ctx.strokeStyle = COLORS.panelLine; ctx.lineWidth = 2;
   ctx.strokeRect(mx, my, mw, mh);
-  const cw = mw / cols; const ch = mh / rows;
+  const cs = Math.min(mw / cols, mh / rows); // square cells, centred
+  const cw = cs; const ch = cs;
+  const ox = mx + (mw - cs * cols) / 2; const oy = my + (mh - cs * rows) / 2;
   for (let y = 0; y < rows; y += 1) {
     for (let x = 0; x < cols; x += 1) {
       const i = y * cols + x;
       if (!game.explored[i]) continue;
       ctx.fillStyle = game.visible[i] ? '#8fa2ff' : '#3d4a8f';
-      ctx.fillRect(mx + x * cw, my + y * ch, Math.max(1.6, cw - 0.4), Math.max(1.6, ch - 0.4));
+      ctx.fillRect(ox + x * cw, oy + y * ch, Math.max(1.6, cw - 0.4), Math.max(1.6, ch - 0.4));
       const walls = game.maze.cells[i]; // chart the walls, not just the floor
       ctx.strokeStyle = '#10142f'; ctx.lineWidth = 1.2;
       ctx.beginPath();
-      if (walls & 1) { ctx.moveTo(mx + x * cw, my + y * ch); ctx.lineTo(mx + (x + 1) * cw, my + y * ch); }
-      if (walls & 4) { ctx.moveTo(mx + x * cw, my + (y + 1) * ch); ctx.lineTo(mx + (x + 1) * cw, my + (y + 1) * ch); }
-      if (walls & 8) { ctx.moveTo(mx + x * cw, my + y * ch); ctx.lineTo(mx + x * cw, my + (y + 1) * ch); }
-      if (walls & 2) { ctx.moveTo(mx + (x + 1) * cw, my + y * ch); ctx.lineTo(mx + (x + 1) * cw, my + (y + 1) * ch); }
+      if (walls & 1) { ctx.moveTo(ox + x * cw, oy + y * ch); ctx.lineTo(ox + (x + 1) * cw, oy + y * ch); }
+      if (walls & 4) { ctx.moveTo(ox + x * cw, oy + (y + 1) * ch); ctx.lineTo(ox + (x + 1) * cw, oy + (y + 1) * ch); }
+      if (walls & 8) { ctx.moveTo(ox + x * cw, oy + y * ch); ctx.lineTo(ox + x * cw, oy + (y + 1) * ch); }
+      if (walls & 2) { ctx.moveTo(ox + (x + 1) * cw, oy + y * ch); ctx.lineTo(ox + (x + 1) * cw, oy + (y + 1) * ch); }
       ctx.stroke();
     }
   }
   ctx.fillStyle = COLORS.playerTrim; // the START pad where the run began
-  ctx.fillRect(mx + cw * 0.2, my + ch * 0.2, Math.max(2.4, cw * 0.6), Math.max(2.4, ch * 0.6));
+  ctx.fillRect(ox + cw * 0.2, oy + ch * 0.2, Math.max(2.4, cw * 0.6), Math.max(2.4, ch * 0.6));
   if (game.exitSeen) {
     ctx.fillStyle = COLORS.exit;
-    ctx.fillRect(mx + game.exit.x * cw - 1, my + game.exit.y * ch - 1, cw + 2, ch + 2);
+    ctx.fillRect(ox + game.exit.x * cw - 1, oy + game.exit.y * ch - 1, cw + 2, ch + 2);
   }
   for (const s of game.shards) {
     if (s.taken || !game.explored[s.y * cols + s.x]) continue;
     ctx.fillStyle = COLORS.shard;
-    ctx.fillRect(mx + s.x * cw + cw * 0.25, my + s.y * ch + ch * 0.25, Math.max(2, cw * 0.5), Math.max(2, ch * 0.5));
+    ctx.fillRect(ox + s.x * cw + cw * 0.25, oy + s.y * ch + ch * 0.25, Math.max(2, cw * 0.5), Math.max(2, ch * 0.5));
   }
   ctx.fillStyle = COLORS.player;
   ctx.beginPath();
-  ctx.arc(mx + game.player.x * cw, my + game.player.y * ch, 4.4, 0, 6.29); ctx.fill();
+  ctx.arc(ox + game.player.x * cw, oy + game.player.y * ch, Math.min(4.4, cs * 0.46), 0, 6.29); ctx.fill();
   ctx.font = '600 13px system-ui, sans-serif'; ctx.textAlign = 'left';
   ctx.fillStyle = COLORS.dim;
   ctx.fillText(`MAP 地图 · explored ${Math.round(game.exploredShare() * 100)}%`, mx, my - 10);
@@ -223,10 +243,17 @@ function drawPanel(ctx, game) {
   ctx.fillText(`this maze 本关 ${game.shardsFound}/${game.shards.length} ◆ · par ${formatTime(game.difficulty.par)}`, x, BOARD_Y + 270);
   ctx.fillStyle = game.flareT > 0 || game.flareCd <= 0 ? COLORS.player : COLORS.dim;
   ctx.fillText(flare, x, BOARD_Y + 290);
+  // Flare meter: full while lit, refilling while it cools down.
+  const meter = game.flareT > 0 ? game.flareT / 2.6 : 1 - game.flareCd / 7;
+  ctx.fillStyle = '#0a0d24'; ctx.fillRect(x, BOARD_Y + 300, 150, 6);
+  ctx.fillStyle = game.flareT > 0 ? COLORS.player : COLORS.accent;
+  ctx.fillRect(x, BOARD_Y + 300, Math.round(150 * Math.max(0, Math.min(1, meter))), 6);
+  ctx.strokeStyle = COLORS.panelLine; ctx.lineWidth = 1; // divider above the map
+  ctx.beginPath(); ctx.moveTo(x, BOARD_Y + 312); ctx.lineTo(x + PANEL_W - 32, BOARD_Y + 312); ctx.stroke();
   drawMinimap(ctx, game);
   ctx.font = '14px system-ui, sans-serif'; ctx.fillStyle = COLORS.dim;
   const help = ['WASD / 方向键 — 移动 · Space — 灯焰', 'Reach the green EXIT portal', 'Collect ◆ shards for +150', 'R — restart · P — pause · M — sound'];
-  help.forEach((line, i) => ctx.fillText(line, x, 592 + i * 24));
+  help.forEach((line, i) => ctx.fillText(line, x, 602 + i * 22));
 }
 
 function drawHeader(ctx, game) {
@@ -251,6 +278,26 @@ function drawTitle(ctx, game, t) {
       y: (VIEW_HEIGHT - cs * game.demoMaze.rows) / 2, cs,
     };
     drawWalls(ctx, game.demoMaze, origin, () => 0.95);
+    // The cover's heroes: a lantern pool in one corner, the exit far away.
+    const lx = origin.x + 4.5 * cs; const ly = origin.y + 13.5 * cs;
+    const lantern = ctx.createRadialGradient(lx, ly, 2, lx, ly, cs * 3.4);
+    lantern.addColorStop(0, 'rgba(255,209,102,0.75)');
+    lantern.addColorStop(1, 'rgba(255,209,102,0)');
+    ctx.fillStyle = lantern;
+    ctx.beginPath(); ctx.arc(lx, ly, cs * 3.4, 0, 6.29); ctx.fill();
+    ctx.fillStyle = COLORS.player;
+    ctx.beginPath(); ctx.arc(lx, ly, cs * 0.26, 0, 6.29); ctx.fill();
+    if (game.demoExit) {
+      const ex = origin.x + (game.demoExit.x + 0.5) * cs;
+      const ey = origin.y + (game.demoExit.y + 0.5) * cs;
+      const portal = ctx.createRadialGradient(ex, ey, 2, ex, ey, cs * 1.6);
+      portal.addColorStop(0, 'rgba(94,242,200,0.9)');
+      portal.addColorStop(1, 'rgba(94,242,200,0)');
+      ctx.fillStyle = portal;
+      ctx.beginPath(); ctx.arc(ex, ey, cs * 1.6, 0, 6.29); ctx.fill();
+      ctx.fillStyle = COLORS.exit;
+      ctx.beginPath(); ctx.arc(ex, ey, cs * 0.3, 0, 6.29); ctx.fill();
+    }
   }
   ctx.fillStyle = 'rgba(7,8,26,0.45)';
   ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
@@ -274,7 +321,7 @@ function drawTitle(ctx, game, t) {
     ctx.fillStyle = COLORS.text; ctx.font = 'bold 21px system-ui, sans-serif';
     ctx.fillText(`${b.difficulty.name} ${b.difficulty.cn}`, b.x + b.w / 2, b.y + 38);
     ctx.fillStyle = COLORS.dim; ctx.font = '14px system-ui, sans-serif';
-    ctx.fillText(`${b.difficulty.cols}×${b.difficulty.rows} maze · ${b.difficulty.shards} shards`, b.x + b.w / 2, b.y + 66);
+    ctx.fillText(`${b.difficulty.cols}×${b.difficulty.rows} maze · ${b.difficulty.shards} shards · sight ${b.difficulty.sight}`, b.x + b.w / 2, b.y + 66);
     ctx.fillText(`par ${formatTime(b.difficulty.par)} · key ${DIFFICULTIES.indexOf(b.difficulty) + 1}`, b.x + b.w / 2, b.y + 90);
   }
   ctx.font = '16px system-ui, sans-serif'; ctx.fillStyle = COLORS.dim;
@@ -283,8 +330,12 @@ function drawTitle(ctx, game, t) {
 }
 
 function drawWin(ctx, game) {
-  ctx.fillStyle = 'rgba(7,8,26,0.72)';
+  ctx.fillStyle = 'rgba(7,8,26,0.85)';
   ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+  ctx.fillStyle = COLORS.panel; // a framed verdict card over the dimmed maze
+  ctx.fillRect(330, 108, 620, 540);
+  ctx.strokeStyle = COLORS.exit; ctx.lineWidth = 2;
+  ctx.strokeRect(330, 108, 620, 540);
   ctx.textAlign = 'center';
   ctx.font = 'bold 56px system-ui, sans-serif'; ctx.fillStyle = COLORS.exit;
   ctx.fillText('THE MIST LIFTS!', VIEW_WIDTH / 2, 170);
@@ -318,9 +369,9 @@ export function draw(ctx, game, t) {
   const origin = boardOrigin(game.maze);
   ctx.fillStyle = '#0a0d24';
   ctx.fillRect(BOARD_X - 6, BOARD_Y - 6, BOARD_W + 12, BOARD_H + 12);
-  ctx.save(); // clip the board so the exit's light pillar never spills out
+  ctx.save(); // clip to the exact maze rect so the exit pillar never spills
   ctx.beginPath();
-  ctx.rect(BOARD_X - 6, BOARD_Y - 6, BOARD_W + 12, BOARD_H + 12);
+  ctx.rect(origin.x, origin.y, origin.cs * game.maze.cols, origin.cs * game.maze.rows);
   ctx.clip();
   const sight = game.effectiveSight();
   drawWalls(ctx, game.maze, origin, (x, y) => {
@@ -330,13 +381,16 @@ export function draw(ctx, game, t) {
       return d <= 0 ? 1 : Math.max(0.66, 1 - 0.3 * (d / (sight + 1)));
     }
     if (game.explored[i]) return 0.45;
-    return 0.07; // the faintest silhouette inside the mist
+    return 0.05; // the faintest silhouette inside the mist
   });
-  drawTrailAndPopups(ctx, game, origin);
+  drawTrail(ctx, game, origin);
   drawExit(ctx, game, origin, t);
   drawShards(ctx, game, origin, t);
   drawPlayer(ctx, game, origin, t);
+  drawPopups(ctx, game, origin);
   ctx.restore();
+  ctx.strokeStyle = COLORS.panelLine; ctx.lineWidth = 2;
+  ctx.strokeRect(origin.x, origin.y, origin.cs * game.maze.cols, origin.cs * game.maze.rows);
   drawPanel(ctx, game);
   if (game.paused) {
     ctx.fillStyle = 'rgba(7,8,26,0.6)';
@@ -351,6 +405,10 @@ export function draw(ctx, game, t) {
   if (game.screen === SCREEN_CLEAR) {
     ctx.fillStyle = 'rgba(7,8,26,0.55)';
     ctx.fillRect(BOARD_X, BOARD_Y, BOARD_W, BOARD_H);
+    ctx.fillStyle = COLORS.panel; // the breakdown sits on its own card
+    ctx.fillRect(BOARD_X + BOARD_W / 2 - 350, BOARD_Y + BOARD_H / 2 - 108, 700, 168);
+    ctx.strokeStyle = COLORS.exit; ctx.lineWidth = 2;
+    ctx.strokeRect(BOARD_X + BOARD_W / 2 - 350, BOARD_Y + BOARD_H / 2 - 108, 700, 168);
     ctx.textAlign = 'center';
     ctx.font = 'bold 46px system-ui, sans-serif'; ctx.fillStyle = COLORS.exit;
     ctx.fillText(`MAZE ${game.level + 1} CLEAR!`, BOARD_X + BOARD_W / 2, BOARD_Y + BOARD_H / 2 - 52);
@@ -383,10 +441,12 @@ function drawWalls(ctx, maze, origin, alphaFor) {
       ctx.globalAlpha = a;
       ctx.lineWidth = Math.max(2, cs * 0.16);
       ctx.strokeStyle = COLORS.wallTop;
+      // Each shared segment is stroked once (north/west per cell, plus the
+      // outer east/south border) so translucent fog never double-inks a wall.
       if (walls & 1) { ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + cs, py); ctx.stroke(); }
-      if (walls & 4) { ctx.beginPath(); ctx.moveTo(px, py + cs); ctx.lineTo(px + cs, py + cs); ctx.stroke(); }
       if (walls & 8) { ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, py + cs); ctx.stroke(); }
-      if (walls & 2) { ctx.beginPath(); ctx.moveTo(px + cs, py); ctx.lineTo(px + cs, py + cs); ctx.stroke(); }
+      if (x === cols - 1 && (walls & 2)) { ctx.beginPath(); ctx.moveTo(px + cs, py); ctx.lineTo(px + cs, py + cs); ctx.stroke(); }
+      if (y === rows - 1 && (walls & 4)) { ctx.beginPath(); ctx.moveTo(px, py + cs); ctx.lineTo(px + cs, py + cs); ctx.stroke(); }
     }
   }
   ctx.globalAlpha = 1;
