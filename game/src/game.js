@@ -142,6 +142,14 @@ export class Game {
       if (ccx < cx && (cells[cy * cols + cx] & 8)) return false;
       if (ccy > cy && (cells[cy * cols + cx] & 4)) return false;
       if (ccy < cy && (cells[cy * cols + cx] & 1)) return false;
+      if (ccx !== cx && ccy !== cy) {
+        // A corner slipping diagonally past a wall post: the two cells
+        // flanking the post must also open toward the diagonal cell.
+        if (ccy > cy && (cells[cy * cols + ccx] & 4)) return false;
+        if (ccy < cy && (cells[cy * cols + ccx] & 1)) return false;
+        if (ccx > cx && (cells[ccy * cols + cx] & 2)) return false;
+        if (ccx < cx && (cells[ccy * cols + cx] & 8)) return false;
+      }
     }
     return true;
   }
@@ -183,8 +191,8 @@ export class Game {
         let assisted = false;
         if (Math.abs(centreY - p.y) > 0.02 && this.canStand(nx, centreY)) {
           const drift = Math.sign(centreY - p.y) * Math.min(Math.abs(centreY - p.y), PLAYER_SPEED * 0.9 * dt);
-          if (this.canStand(p.x, p.y + drift)) p.y += drift;
-          if (this.canStand(nx, p.y)) { p.x = nx; assisted = true; }
+          if (this.canStand(p.x, p.y + drift)) { p.y += drift; assisted = true; }
+          if (this.canStand(nx, p.y)) p.x = nx;
         }
         blocked = !assisted;
       }
@@ -195,8 +203,8 @@ export class Game {
         let assisted = false;
         if (Math.abs(centreX - p.x) > 0.02 && this.canStand(centreX, ny)) {
           const drift = Math.sign(centreX - p.x) * Math.min(Math.abs(centreX - p.x), PLAYER_SPEED * 0.9 * dt);
-          if (this.canStand(p.x + drift, p.y)) p.x += drift;
-          if (this.canStand(p.x, ny)) { p.y = ny; assisted = true; }
+          if (this.canStand(p.x + drift, p.y)) { p.x += drift; assisted = true; }
+          if (this.canStand(p.x, ny)) p.y = ny;
         }
         blocked = blocked || !assisted;
       }

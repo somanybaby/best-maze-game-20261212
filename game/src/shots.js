@@ -92,6 +92,7 @@ export function stageShot(name, game) {
     game.loadLevel(1);
     game.totalTime = 54.2;
     game.totalSteps = 91;
+    game.totalShards = 2; // two shards banked from maze 1
     game.score = 586;
     const path = solutionPath(game);
     walkCells(game, path.slice(0, Math.floor(path.length * 0.4)));
@@ -102,12 +103,19 @@ export function stageShot(name, game) {
     game.triggerFlare(); // widen the light first, then look for a shard in it
     game.flareT = 2.2;
     game.updateFog();
-    // Walk the solution path until an untaken shard is truly visible in
-    // the lantern light, so one glows on the board in the screenshot.
-    const startIdx = path.findIndex(([px, py]) => px === game.player.cellX && py === game.player.cellY);
-    for (let i = Math.max(0, startIdx); i < Math.floor(path.length * 0.9); i += 1) {
-      if (game.shards.some((s) => !s.taken && game.visible[s.y * game.maze.cols + s.x])) break;
-      walkCells(game, [path[i + 1]]);
+    // Head toward the nearest untaken shard and stop the moment it is
+    // truly visible, so a pink ◆ glows in the light, away from the exit.
+    let target = null; let targetLen = Infinity;
+    for (const s of game.shards) {
+      if (s.taken) continue;
+      const p = pathBetween(game, game.player.cellX, game.player.cellY, s.x, s.y);
+      if (p.length < targetLen) { targetLen = p.length; target = { shard: s, path: p }; }
+    }
+    if (target) {
+      for (const cell of target.path) {
+        if (game.visible[target.shard.y * game.maze.cols + target.shard.x]) break;
+        walkCells(game, [cell]);
+      }
     }
     game.screen = SCREEN_PLAY;
     return game.screen;

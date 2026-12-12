@@ -77,8 +77,10 @@ function drawExit(ctx, game, origin, t) {
   ctx.textAlign = 'center';
   ctx.fillStyle = COLORS.exitCore;
   const labelY = game.exit.y === 0 ? cy + cs * 1.05 : cy - cs * 0.62; // never clipped by the top wall
-  const labelX = Math.max(origin.x + 40, Math.min(origin.x + cs * game.maze.cols - 40, cx));
-  ctx.fillText(seen ? 'EXIT 出口' : 'EXIT', labelX, labelY);
+  const label = seen ? 'EXIT 出口' : 'EXIT';
+  const halfLabel = ctx.measureText(label).width / 2 + 6;
+  const labelX = Math.max(origin.x + halfLabel, Math.min(origin.x + cs * game.maze.cols - halfLabel, cx));
+  ctx.fillText(label, labelX, labelY);
   ctx.textAlign = 'left';
 }
 
