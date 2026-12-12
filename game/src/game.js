@@ -47,6 +47,7 @@ export class Game {
   }
 
   loadLevel(level) {
+    this.level = level;
     const d = this.difficulty;
     const grow = level; // each chained level is a little larger
     const cols = d.cols + grow * 2;
@@ -176,20 +177,28 @@ export class Game {
       const nx = p.x + mx * PLAYER_SPEED * dt;
       if (this.canStand(nx, p.y)) p.x = nx;
       else {
-        blocked = true;
-        // Corner assist: drift toward the corridor centre so a turn
-        // pressed slightly early still rounds the corner.
+        // Corner assist: if the opening is clear at the corridor centre,
+        // drift toward it and slip around the corner once aligned.
         const centreY = Math.floor(p.y) + 0.5;
-        const drift = Math.sign(centreY - p.y) * PLAYER_SPEED * 0.7 * dt;
-        if (Math.abs(centreY - p.y) > 0.04 && this.canStand(nx, p.y + drift)) { p.x = nx; p.y += drift; blocked = false; }
+        let assisted = false;
+        if (Math.abs(centreY - p.y) > 0.02 && this.canStand(nx, centreY)) {
+          const drift = Math.sign(centreY - p.y) * Math.min(Math.abs(centreY - p.y), PLAYER_SPEED * 0.9 * dt);
+          if (this.canStand(p.x, p.y + drift)) p.y += drift;
+          if (this.canStand(nx, p.y)) { p.x = nx; assisted = true; }
+        }
+        blocked = !assisted;
       }
       const ny = p.y + my * PLAYER_SPEED * dt;
       if (this.canStand(p.x, ny)) p.y = ny;
       else {
-        blocked = true;
         const centreX = Math.floor(p.x) + 0.5;
-        const drift = Math.sign(centreX - p.x) * PLAYER_SPEED * 0.7 * dt;
-        if (Math.abs(centreX - p.x) > 0.04 && this.canStand(p.x + drift, ny)) { p.x += drift; p.y = ny; blocked = false; }
+        let assisted = false;
+        if (Math.abs(centreX - p.x) > 0.02 && this.canStand(centreX, ny)) {
+          const drift = Math.sign(centreX - p.x) * Math.min(Math.abs(centreX - p.x), PLAYER_SPEED * 0.9 * dt);
+          if (this.canStand(p.x + drift, p.y)) p.x += drift;
+          if (this.canStand(p.x, ny)) { p.y = ny; assisted = true; }
+        }
+        blocked = blocked || !assisted;
       }
       if (blocked && !this.wasBlocked) this.bump(); // thud only on first contact
       this.wasBlocked = blocked;

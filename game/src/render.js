@@ -77,7 +77,8 @@ function drawExit(ctx, game, origin, t) {
   ctx.textAlign = 'center';
   ctx.fillStyle = COLORS.exitCore;
   const labelY = game.exit.y === 0 ? cy + cs * 1.05 : cy - cs * 0.62; // never clipped by the top wall
-  ctx.fillText(seen ? 'EXIT 出口' : 'EXIT', cx, labelY);
+  const labelX = Math.max(origin.x + 40, Math.min(origin.x + cs * game.maze.cols - 40, cx));
+  ctx.fillText(seen ? 'EXIT 出口' : 'EXIT', labelX, labelY);
   ctx.textAlign = 'left';
 }
 
@@ -172,8 +173,8 @@ function drawPlayer(ctx, game, origin, t) {
 
 function drawMinimap(ctx, game) {
   const { cols, rows } = game.maze;
-  const mw = PANEL_W - 32; const mh = 172;
-  const mx = PANEL_X + 16; const my = 414;
+  const mw = PANEL_W - 32; const mh = 160;
+  const mx = PANEL_X + 16; const my = 424;
   ctx.fillStyle = '#0a0d24';
   ctx.fillRect(mx, my, mw, mh);
   ctx.strokeStyle = COLORS.panelLine; ctx.lineWidth = 2;
@@ -321,7 +322,7 @@ function drawTitle(ctx, game, t) {
     ctx.fillStyle = COLORS.text; ctx.font = 'bold 21px system-ui, sans-serif';
     ctx.fillText(`${b.difficulty.name} ${b.difficulty.cn}`, b.x + b.w / 2, b.y + 38);
     ctx.fillStyle = COLORS.dim; ctx.font = '14px system-ui, sans-serif';
-    ctx.fillText(`${b.difficulty.cols}×${b.difficulty.rows} maze · ${b.difficulty.shards} shards · sight ${b.difficulty.sight}`, b.x + b.w / 2, b.y + 66);
+    ctx.fillText(`${b.difficulty.cols}×${b.difficulty.rows} · ${b.difficulty.shards} ◆ · sight ${b.difficulty.sight}`, b.x + b.w / 2, b.y + 66);
     ctx.fillText(`par ${formatTime(b.difficulty.par)} · key ${DIFFICULTIES.indexOf(b.difficulty) + 1}`, b.x + b.w / 2, b.y + 90);
   }
   ctx.font = '16px system-ui, sans-serif'; ctx.fillStyle = COLORS.dim;
@@ -333,9 +334,9 @@ function drawWin(ctx, game) {
   ctx.fillStyle = 'rgba(7,8,26,0.85)';
   ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
   ctx.fillStyle = COLORS.panel; // a framed verdict card over the dimmed maze
-  ctx.fillRect(330, 108, 620, 540);
+  ctx.fillRect(360, 108, 560, 540);
   ctx.strokeStyle = COLORS.exit; ctx.lineWidth = 2;
-  ctx.strokeRect(330, 108, 620, 540);
+  ctx.strokeRect(360, 108, 560, 540);
   ctx.textAlign = 'center';
   ctx.font = 'bold 56px system-ui, sans-serif'; ctx.fillStyle = COLORS.exit;
   ctx.fillText('THE MIST LIFTS!', VIEW_WIDTH / 2, 170);
@@ -438,13 +439,19 @@ function drawWalls(ctx, maze, origin, alphaFor) {
       ctx.globalAlpha = a * 0.9;
       ctx.fillStyle = (x + y) % 2 ? COLORS.floor : COLORS.floorAlt;
       ctx.fillRect(px, py, cs, cs);
-      ctx.globalAlpha = a;
       ctx.lineWidth = Math.max(2, cs * 0.16);
       ctx.strokeStyle = COLORS.wallTop;
       // Each shared segment is stroked once (north/west per cell, plus the
-      // outer east/south border) so translucent fog never double-inks a wall.
+      // outer east/south border) so translucent fog never double-inks a
+      // wall; a segment takes the brighter of its two cells' light, so a
+      // lit corridor keeps its east/south walls against the fog.
+      const aN = y > 0 ? Math.max(a, alphaFor(x, y - 1)) : a;
+      const aW = x > 0 ? Math.max(a, alphaFor(x - 1, y)) : a;
+      ctx.globalAlpha = aN;
       if (walls & 1) { ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + cs, py); ctx.stroke(); }
+      ctx.globalAlpha = aW;
       if (walls & 8) { ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, py + cs); ctx.stroke(); }
+      ctx.globalAlpha = a;
       if (x === cols - 1 && (walls & 2)) { ctx.beginPath(); ctx.moveTo(px + cs, py); ctx.lineTo(px + cs, py + cs); ctx.stroke(); }
       if (y === rows - 1 && (walls & 4)) { ctx.beginPath(); ctx.moveTo(px, py + cs); ctx.lineTo(px + cs, py + cs); ctx.stroke(); }
     }

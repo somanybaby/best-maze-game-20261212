@@ -74,6 +74,7 @@ function handleClicks(clicks) {
 
 const shot = params.get('shot');
 if (shot) stageShot(shot, game);
+window.__mistveil = game; // a handle for the maker's own play tests
 announce();
 
 let last = performance.now();

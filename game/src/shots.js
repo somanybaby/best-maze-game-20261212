@@ -40,10 +40,12 @@ function walkCells(game, cells) {
       if (game.trail.length > 42) game.trail.shift();
     }
     game.updateFog();
+    for (const pop of game.popups) pop.t += 0.09; // staged time passes too
+    game.popups = game.popups.filter((pop) => pop.t < 0.9);
     for (const s of game.shards) {
       if (!s.taken && s.x === x && s.y === y) {
         s.taken = true; game.shardsFound += 1; game.totalShards += 1; game.score += 150;
-        game.popups.push({ x: s.x + 0.5, y: s.y + 0.5, text: '+150', t: 0.35 });
+        game.popups.push({ x: s.x + 0.5, y: s.y + 0.5, text: '+150', t: 0.3 });
       }
     }
   }
@@ -96,20 +98,17 @@ export function stageShot(name, game) {
     detourToShard(game);
     walkCells(game, pathBetween(game, game.player.cellX, game.player.cellY,
       path[Math.floor(path.length * 0.55)][0], path[Math.floor(path.length * 0.55)][1]));
-    // End on the solution path at a spot within sight of another shard,
-    // so one glows in the lantern light without leaving the route.
-    for (let i = Math.floor(path.length * 0.55); i < Math.floor(path.length * 0.85); i += 1) {
-      const [px, py] = path[i];
-      const near = game.shards.some((s) => !s.taken && Math.hypot(s.x - px, s.y - py) <= 2.6);
-      if (near) {
-        walkCells(game, pathBetween(game, game.player.cellX, game.player.cellY, px, py));
-        break;
-      }
-    }
     game.levelTime = 47.3;
-    game.triggerFlare(); // the flare ring and widened light, caught mid-pulse
+    game.triggerFlare(); // widen the light first, then look for a shard in it
     game.flareT = 2.2;
     game.updateFog();
+    // Walk the solution path until an untaken shard is truly visible in
+    // the lantern light, so one glows on the board in the screenshot.
+    const startIdx = path.findIndex(([px, py]) => px === game.player.cellX && py === game.player.cellY);
+    for (let i = Math.max(0, startIdx); i < Math.floor(path.length * 0.9); i += 1) {
+      if (game.shards.some((s) => !s.taken && game.visible[s.y * game.maze.cols + s.x])) break;
+      walkCells(game, [path[i + 1]]);
+    }
     game.screen = SCREEN_PLAY;
     return game.screen;
   }
