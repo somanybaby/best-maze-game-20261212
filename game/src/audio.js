@@ -34,6 +34,7 @@ export class SoundBank {
     osc.start(t0); osc.stop(t0 + dur + 0.05);
   }
 
+  flare() { this.tone(520, 0.5, 'sine', 0.14, 0, 1560); this.tone(780, 0.4, 'triangle', 0.08, 0.05, 2340); }
   step() { this.tone(190 + Math.random() * 60, 0.07, 'triangle', 0.08); }
   bump() { this.tone(90, 0.09, 'square', 0.07); }
   shard() { this.tone(880, 0.16, 'sine', 0.18); this.tone(1318, 0.24, 'sine', 0.14, 0.07); }

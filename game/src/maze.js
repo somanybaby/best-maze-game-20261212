@@ -48,8 +48,8 @@ function braidMaze(cells, cols, rows, next, share) {
   for (let y = 0; y < rows; y += 1) {
     for (let x = 0; x < cols; x += 1) {
       const walls = cells[index(x, y)];
-      const degree = 4 - [WALL_N, WALL_E, WALL_S, WALL_W].filter((w) => !(walls & w)).length;
-      if (degree !== 1 || next() > share) continue;
+      const openCount = [WALL_N, WALL_E, WALL_S, WALL_W].filter((w) => !(walls & w)).length;
+      if (openCount !== 1 || next() > share) continue; // dead ends only
       const closed = DIRS.filter((d) => {
         const nx = x + d.dx; const ny = y + d.dy;
         return (walls & d.wall) && nx >= 0 && ny >= 0 && nx < cols && ny < rows;
@@ -97,7 +97,7 @@ export function farthestCell(maze, dist) {
 }
 
 // Dead ends far from the solution path make good shard hiding spots.
-export function deadEndCells(maze) {
+export function deadEndCells(maze, seed = 987654321) {
   const { cols, rows, cells } = maze;
   const ends = [];
   for (let y = 0; y < rows; y += 1) {
@@ -107,5 +107,5 @@ export function deadEndCells(maze) {
       if (open === 1) ends.push({ x, y });
     }
   }
-  return shuffle(makeRandom(987654321), ends);
+  return shuffle(makeRandom(seed), ends);
 }

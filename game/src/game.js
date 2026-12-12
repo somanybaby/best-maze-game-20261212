@@ -34,6 +34,7 @@ export class Game {
     this.score = 0;
     this.clearTimer = 0;
     this.stars = 0;
+    this.paused = false;
   }
 
   startRun(difficulty, seedBase) {
@@ -55,41 +56,70 @@ export class Game {
     const dist = solveDistances(this.maze, 0, 0);
     this.exit = farthestCell(this.maze, dist);
     this.solutionLength = this.exit.distance;
-    const ends = deadEndCells(this.maze)
+    const ends = deadEndCells(this.maze, seed ^ 0x9e3779b9)
       .filter((c) => dist[c.y * cols + c.x] >= 6 && !(c.x === this.exit.x && c.y === this.exit.y));
     const rng = makeRandom(seed ^ 0x5f3d);
     this.shards = ends.slice(0, d.shards + grow).map((c) => ({ x: c.x, y: c.y, taken: false, phase: rng() * 6.28 }));
-    this.player = { x: 0.5, y: 0.5, cellX: 0, cellY: 0, face: 1, moving: false };
+    this.player = { x: 0.5, y: 0.5, cellX: 0, cellY: 0, face: 1, faceX: 1, faceY: 0, moving: false };
     this.explored = new Uint8Array(cols * rows);
     this.visible = new Uint8Array(cols * rows);
+    this.fogDist = new Float32Array(cols * rows).fill(-1);
     this.levelTime = 0;
     this.levelSteps = 0;
     this.shardsFound = 0;
+    this.flareT = 0; // seconds of lantern-flare sight boost left
+    this.flareCd = 0; // seconds until the next flare is ready
+    this.bumpTimer = 0;
+    this.popups = []; // floating score notes {x, y, text, t}
+    this.trail = []; // recent player cells, drawn as fading lantern dust
+    this.paused = false;
     this.updateFog();
   }
 
-  // Fog: BFS out from the player through open walls, up to sight range.
+  effectiveSight() {
+    return this.difficulty.sight + (this.flareT > 0 ? 2.3 : 0);
+  }
+
+  triggerFlare() {
+    if (this.screen !== SCREEN_PLAY || this.flareCd > 0 || this.flareT > 0) return false;
+    this.flareT = 2.6;
+    this.flareCd = 7;
+    this.updateFog();
+    this.sound.flare();
+    return true;
+  }
+
+  // Fog: BFS out from the player through open walls; a cell counts as
+  // visible when it is reachable within the sight range AND within the
+  // lantern's round glow, so fractional sight values grade the difficulties.
   updateFog() {
     const { cols, rows, cells } = this.maze;
     this.visible.fill(0);
-    const sight = this.difficulty.sight;
-    const dist = new Float32Array(cols * rows).fill(-1);
+    this.fogDist.fill(-1);
+    const sight = this.effectiveSight();
+    const reach = Math.ceil(sight);
     const sx = this.player.cellX; const sy = this.player.cellY;
     const queue = [[sx, sy]];
-    dist[sy * cols + sx] = 0;
+    this.fogDist[sy * cols + sx] = 0;
     for (let head = 0; head < queue.length; head += 1) {
       const [x, y] = queue[head];
-      const here = dist[y * cols + x];
-      this.visible[y * cols + x] = 1;
-      this.explored[y * cols + x] = 1;
-      if (here >= sight) continue;
+      const here = this.fogDist[y * cols + x];
+      if (here >= reach) continue;
       for (const d of DIRS) {
         if (cells[y * cols + x] & d.wall) continue;
         const nx = x + d.dx; const ny = y + d.dy;
         if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
-        if (dist[ny * cols + nx] !== -1) continue;
-        dist[ny * cols + nx] = here + 1;
+        if (this.fogDist[ny * cols + nx] !== -1) continue;
+        this.fogDist[ny * cols + nx] = here + 1;
         queue.push([nx, ny]);
+      }
+    }
+    for (let y = 0; y < rows; y += 1) {
+      for (let x = 0; x < cols; x += 1) {
+        const i = y * cols + x;
+        if (this.fogDist[i] === -1) continue;
+        const glow = Math.hypot(x + 0.5 - this.player.x, y + 0.5 - this.player.y);
+        if (glow <= sight + 0.45) { this.visible[i] = 1; this.explored[i] = 1; }
       }
     }
     // The exit beacon pierces the fog once its cell has been explored,
@@ -124,43 +154,65 @@ export class Game {
       }
       return;
     }
-    if (this.screen !== SCREEN_PLAY) return;
+    if (this.screen !== SCREEN_PLAY || this.paused) return;
     this.levelTime += dt;
+    this.bumpTimer = Math.max(0, this.bumpTimer - dt);
+    if (this.flareCd > 0) this.flareCd = Math.max(0, this.flareCd - dt);
+    if (this.flareT > 0) {
+      this.flareT = Math.max(0, this.flareT - dt);
+      if (this.flareT === 0) this.updateFog(); // light shrinks back
+    }
+    for (const pop of this.popups) pop.t += dt;
+    this.popups = this.popups.filter((pop) => pop.t < 0.9);
     const p = this.player;
     let mx = axis.x; let my = axis.y;
     const len = Math.hypot(mx, my);
     if (len > 0) { mx /= Math.max(1, len); my /= Math.max(1, len); }
     p.moving = len > 0;
     if (len > 0) {
+      p.faceX = mx; p.faceY = my;
       if (mx !== 0) p.face = Math.sign(mx);
       const nx = p.x + mx * PLAYER_SPEED * dt;
-      if (this.canStand(nx, p.y)) p.x = nx; else if (mx !== 0) this.sound.bump();
+      if (this.canStand(nx, p.y)) p.x = nx; else this.bump();
       const ny = p.y + my * PLAYER_SPEED * dt;
-      if (this.canStand(p.x, ny)) p.y = ny; else if (my !== 0) this.sound.bump();
+      if (this.canStand(p.x, ny)) p.y = ny; else this.bump();
     }
     const cellX = Math.floor(p.x); const cellY = Math.floor(p.y);
     if (cellX !== p.cellX || cellY !== p.cellY) {
       p.cellX = cellX; p.cellY = cellY;
       this.levelSteps += 1; this.totalSteps += 1;
       this.sound.step();
+      this.trail.push({ x: cellX, y: cellY });
+      if (this.trail.length > 42) this.trail.shift();
       this.updateFog();
     }
     for (const s of this.shards) {
       if (!s.taken && Math.hypot(p.x - (s.x + 0.5), p.y - (s.y + 0.5)) < 0.55) {
         s.taken = true; this.shardsFound += 1; this.totalShards += 1;
         this.score += 150; this.sound.shard();
+        this.popups.push({ x: s.x + 0.5, y: s.y + 0.5, text: '+150', t: 0 });
       }
     }
     if (Math.hypot(p.x - (this.exit.x + 0.5), p.y - (this.exit.y + 0.5)) < 0.5) this.clearLevel();
   }
 
+  bump() { // one soft thud per quarter second, never a buzz
+    if (this.bumpTimer > 0) return;
+    this.bumpTimer = 0.25;
+    this.sound.bump();
+  }
+
   clearLevel() {
     const timeBonus = Math.max(0, Math.round((this.difficulty.par * 1.6 - this.levelTime) * 4));
     this.score += 400 + timeBonus;
+    this.lastClear = {
+      time: this.levelTime, steps: this.levelSteps,
+      shards: this.shardsFound, shardTotal: this.shards.length, bonus: timeBonus,
+    };
     this.totalTime += this.levelTime;
     this.sound.levelClear();
     this.screen = SCREEN_CLEAR;
-    this.clearTimer = 1.6;
+    this.clearTimer = 2.4;
   }
 
   finishRun() {

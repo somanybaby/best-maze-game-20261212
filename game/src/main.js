@@ -24,7 +24,7 @@ game.demoMaze = generateMaze(DIFFICULTIES[1].cols, DIFFICULTIES[1].rows, 4242);
 
 const status = document.getElementById('status');
 function announce() {
-  status.textContent = `Mistveil Maze state ${game.screen} level ${game.level + 1} time ${Math.floor(game.levelTime + game.totalTime)} steps ${game.totalSteps} score ${game.score}`;
+  status.textContent = `Mistveil Maze state ${game.screen} level ${game.level + 1} time ${Math.floor(game.levelTime + game.totalTime)} steps ${game.totalSteps} score ${game.score} flare ${game.flareT > 0 ? 'on' : 'off'} paused ${game.paused}`;
 }
 
 function startWith(difficulty) {
@@ -43,9 +43,10 @@ function handlePressed(codes) {
       if (code === 'Enter' || code === 'Space') startWith(game.difficulty);
     } else if (game.screen === SCREEN_WIN) {
       if (code === 'Enter' || code === 'Space') { game.screen = SCREEN_TITLE; }
-    } else if (code === 'KeyR' && game.screen === SCREEN_PLAY) {
-      game.startRun(game.difficulty, game.seedBase + 1);
-      game.seedBase += 1;
+    } else if (game.screen === SCREEN_PLAY) {
+      if (code === 'Space') { sound.ensure(); game.triggerFlare(); }
+      if (code === 'KeyP' || code === 'Escape') game.paused = !game.paused;
+      if (code === 'KeyR') game.startRun(game.difficulty, game.seedBase + 1);
     }
   }
 }
@@ -74,6 +75,7 @@ function frame(now) {
   last = now;
   handlePressed(input.takePressed());
   handleClicks(input.takeClicks());
+  if (!sound.muted && (game.screen === SCREEN_PLAY)) sound.startPad();
   if (!shot) game.update(dt, input.axis());
   draw(ctx, game, now / 1000);
   announceTimer += dt;
